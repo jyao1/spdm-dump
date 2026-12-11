@@ -24,6 +24,7 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
          [--psk <pre-shared key>]
          [--dhe_secret <session DHE secret>]
          [--kem_secret <session KEM secret>]
+         [--hybrid_kem_secret <session hybrid KEM secret>]
          [--req_cap       CERT|CHAL|                                ENCRYPT|MAC|MUT_AUTH|KEY_EX|PSK|                 ENCAP|HBEAT|KEY_UPD|HANDSHAKE_IN_CLEAR|PUB_KEY_ID|                                EP_INFO_NO_SIG|EP_INFO_SIG|    EVENT|MULTI_KEY_ONLY|MULTI_KEY_NEG|                                                       LARGE_RESP]
          [--rsp_cap CACHE|CERT|CHAL|MEAS_NO_SIG|MEAS_SIG|MEAS_FRESH|ENCRYPT|MAC|MUT_AUTH|KEY_EX|PSK|PSK_WITH_CONTEXT|ENCAP|HBEAT|KEY_UPD|HANDSHAKE_IN_CLEAR|PUB_KEY_ID|SET_CERT|CSR|CERT_INSTALL_RESET|EP_INFO_NO_SIG|EP_INFO_SIG|MEL|EVENT|MULTI_KEY_ONLY|MULTI_KEY_NEG|GET_KEY_PAIR_INFO|SET_KEY_PAIR_INFO|SET_KEY_PAIR_RESET|LARGE_RESP]
          [--hash SHA_256|SHA_384|SHA_512|SHA3_256|SHA3_384|SHA3_512|SM3_256]
@@ -32,7 +33,10 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
          [--mel_spec DMTF]
          [--asym RSASSA_2048|RSASSA_3072|RSASSA_4096|RSAPSS_2048|RSAPSS_3072|RSAPSS_4096|ECDSA_P256|ECDSA_P384|ECDSA_P521|SM2_P256|EDDSA_25519|EDDSA_448]
          [--req_asym RSASSA_2048|RSASSA_3072|RSASSA_4096|RSAPSS_2048|RSAPSS_3072|RSAPSS_4096|ECDSA_P256|ECDSA_P384|ECDSA_P521|SM2_P256|EDDSA_25519|EDDSA_448]
+         [--hybrid_asym MLDSA87_ECDSA_P384|MLDSA87_ED448|MLDSA87_RSA3072_PSS|MLDSA87_RSA4096_PSS]
+         [--req_hybrid_asym MLDSA87_ECDSA_P384|MLDSA87_ED448|MLDSA87_RSA3072_PSS|MLDSA87_RSA4096_PSS]
          [--dhe FFDHE_2048|FFDHE_3072|FFDHE_4096|SECP_256_R1|SECP_384_R1|SECP_521_R1|SM2_P256]
+         [--hybrid_kem MLKEM1024_ECDH_P384|MLKEM1024_ECDH_P521]
          [--aead AES_128_GCM|AES_256_GCM|CHACHA20_POLY1305|SM4_128_GCM]
          [--key_schedule HMAC_HASH]
          [--other_param OPAQUE_FMT_1|MULTI_KEY_CONN]
@@ -48,7 +52,7 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
 
       NOTE:
          [--psk] is required to decrypt a PSK session
-         [--dhe_secret] or [--kem_secret] is required to decrypt a non-PSK session
+         [--dhe_secret], [--kem_secret] or [--hybrid_kem_secret] is required to decrypt a non-PSK session
             Format: A hex string, whose count of char must be even.
                   It must not have prefix '0x'. The leading '0' must be included.
                   '0123CDEF' means 4 bytes 0x01, 0x23, 0xCD, 0xEF,
@@ -56,7 +60,7 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
 
          [--req_cap] and [--rsp_cap] means requester capability flags and responder capability flags.
             Format: Capabilities can be multiple flags. Please use ',' for them.
-         [--hash], [--meas_spec], [--meas_hash], [--asym], [--req_asym], [--dhe], [--aead], [--key_schedule], [--other_param] means negotiated algorithms.
+         [--hash], [--meas_spec], [--meas_hash], [--asym], [--req_asym], [--hybrid_asym], [--req_hybrid_asym], [--dhe], [--hybrid_kem], [--aead], [--key_schedule], [--other_param] means negotiated algorithms.
             Format: Algorithms must include only one flag.
             Capabilities and algorithms are required if GET_CAPABILITIES or NEGOTIATE_ALGORITHMS is not sent.
                   For example, the negotiated state session or quick PSK session.
@@ -150,7 +154,7 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
       ......
    ```
 
-2. In order to dump the SPDM secure session, you need use `--psk`, `--dhe_secret` or `--kem_secret`.
+2. In order to dump the SPDM secure session, you need use `--psk`, `--dhe_secret`, `--kem_secret` or `--hybrid_kem_secret`.
 
    The DHE secret can be found from SPDM debug message.
    Take [spdm_emu](https://github.com/DMTF/spdm-emu/blob/main/doc/spdm_emu.md) tool as an example, a user may use `spdm_requester_emu --pcap SpdmRequester.pcap > SpdmRequester.log` or `spdm_responder_emu --pcap SpdmResponder.pcap > SpdmResponder.log` to get the PCAP file and the log file, search "\[DHE Secret\]", "\[KEM Secret\]" or "\[PSK\]" in the log file to get the HEX string.
@@ -164,6 +168,30 @@ This document describes spdm_dump tool. It can be used to parse the SPDM message
    ```
 
    Then the user may use command `spdm_dump -r SpdmRequester.pcap --psk 5465737450736b4461746100 --dhe_secret c7ac17ee29b6a4f84e978223040b7eddff792477a6f7fc0f51faa553fee58175`
+
+   For a hybrid KEM (SPDM 1.5 `MLKEM1024_ECDH_P384` or `MLKEM1024_ECDH_P521`), the session secret is the ML-KEM shared secret followed by the ECDH shared secret. libspdm prints it as `[Hybrid KEM Secret]`, and it is input with `--hybrid_kem_secret`.
+
+   ```
+   [Hybrid KEM Secret]: 6a352e382edeccac018e35d5595160e1303615b6dd8bd82ae06a8237ab94a43ab5ff12b31e942813d01096de3c22ad32f2841db85c3c3d04c4b3f6b1dc19f35d3729982e61103b3f0f923db6c508215f
+   ```
+
+   Then the user may use command `spdm_dump -r SpdmRequester.pcap -d --hybrid_kem_secret 6a352e382edeccac018e35d5595160e1303615b6dd8bd82ae06a8237ab94a43ab5ff12b31e942813d01096de3c22ad32f2841db85c3c3d04c4b3f6b1dc19f35d3729982e61103b3f0f923db6c508215f`
+
+   The hybrid algorithms of SPDM 1.5 are dumped as follows. A hybrid certificate chain is two certificate chains in one buffer, the PQC one first, and the dump with `-a` shows each of them. The CSR of a hybrid algorithm is shown as `CSR` and `CSR2` if it has two CSRs.
+   If GET_CERTIFICATE is not sent, the certificate chain file for `--rsp_cert_chain` or `--req_cert_chain` shall be the two certificate chains with `--cert_chain_format SPDM`.
+
+   ```
+      5 (1796958711) MCTP(5) REQ->RSP SPDM(15, 0xe3) SPDM_NEGOTIATE_ALGORITHMS (MeasSpec=0x01(DMTF), ..., HybridAsym=0x00000001(MLDSA87_ECDSA_P384), HybridKEM=0x00000001(MLKEM1024_ECDH_P384))
+      6 (1796958711) MCTP(5) RSP->REQ SPDM(15, 0x63) SPDM_ALGORITHMS (MeasSpec=0x01(DMTF), ..., HybridAsym=0x00000001(MLDSA87_ECDSA_P384), HybridKEM=0x00000001(MLKEM1024_ECDH_P384))
+      ......
+      649 (1796958712) MCTP(5) REQ->RSP SPDM(15, 0xe4) SPDM_KEY_EXCHANGE (HashType=0xff(AllHash), SlotID=0x00, ReqSessionID=0xffff, Policy=0x01(RuntimeUpdate))
+      654 (1796958712) MCTP(5) RSP->REQ SPDM(15, 0x64) SPDM_KEY_EXCHANGE_RSP (Heart=0xf0, RspSessionID=0xffff, MutAuth=0x02(MutAuthWithEncap), ReqSlotID=0x00)
+      661 (1796958712) MCTP(5) REQ->RSP SPDM(15, 0xe5) SPDM_FINISH (Attr=0x01 (SigIncl=1), ReqSlotID=0x00)
+      662 (1796958712) MCTP(5) RSP->REQ SPDM(15, 0x65) SPDM_FINISH_RSP ()
+      663 (1796958712) MCTP(6) REQ->RSP SecuredSPDM(0xffffffff, Seq=0x0000) MCTP(5) SPDM(15, 0xe0) SPDM_GET_MEASUREMENTS (...)
+      664 (1796958712) MCTP(6) RSP->REQ SecuredSPDM(0xffffffff, Seq=0x0000) MCTP(5) SPDM(15, 0x60) SPDM_MEASUREMENTS (TotalMeasIndex=0x08)
+      ......
+   ```
 
    Note: If there are multi session which need multi key, please input the key in order of session. For example, there are four session: session1 used dhe_key1; session2 used psk_key1; session3 used dhe_key2; session4 used psk_key2.
    Then the user may use command `spdm_dump -r SpdmRequester.pcap --psk psk_key1 --psk psk_key2 --dhe_secret dhe_key1 --dhe_secret dhe_key2`

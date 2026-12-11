@@ -181,7 +181,31 @@ bool libspdm_requester_data_sign(
 {
     return false;
 }
+
+bool libspdm_requester_data_sign_hybrid(
+    void *spdm_context,
+    spdm_version_number_t spdm_version,
+    uint8_t key_pair_id, uint8_t op_code,
+    uint16_t req_base_asym_alg, uint32_t req_pqc_asym_alg, uint32_t req_hybrid_asym_alg,
+    uint32_t base_hash_algo, bool is_data_hash,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size)
+{
+    return false;
+}
 #endif /* (LIBSPDM_ENABLE_CAPABILITY_MUT_AUTH_CAP) || (...) */
+
+bool libspdm_responder_data_sign_hybrid(
+    void *spdm_context,
+    spdm_version_number_t spdm_version,
+    uint8_t key_pair_id, uint8_t op_code,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo, bool is_data_hash,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size)
+{
+    return false;
+}
 
 bool libspdm_responder_data_sign(
     void *spdm_context,
@@ -360,6 +384,27 @@ bool libspdm_update_local_cert_chain(
     return false;
 }
 
+bool libspdm_update_local_cert_chain_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t slot_id,
+    uint8_t key_pair_id,
+    uint32_t base_hash_algo,
+    uint32_t base_asym_algo,
+    uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    size_t hash_size,
+    const void *old_cert_chain,
+    size_t old_cert_chain_size,
+    const void *cert_chain,
+    size_t *cert_chain_size,
+    uint8_t cert_model,
+    bool *need_reset,
+    bool *is_busy)
+{
+    return false;
+}
+
 uint32_t libspdm_get_cert_chain_slot_storage_size(
     void *spdm_context, uint8_t slot_id)
 {
@@ -372,6 +417,25 @@ bool libspdm_gen_csr(
     void *spdm_context,
     const uint32_t *session_id,
     uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    bool *need_reset,
+    const void *request, size_t request_size,
+    uint8_t *requester_info, size_t requester_info_length,
+    uint8_t *opaque_data, uint16_t opaque_data_length,
+    size_t *csr_len, uint8_t *csr_pointer,
+    uint8_t req_cert_model,
+    uint8_t *req_csr_tracking_tag,
+    uint8_t req_key_pair_id,
+    bool overwrite,
+    bool *is_busy, bool *unexpected_request)
+{
+    return false;
+}
+
+bool libspdm_gen_csr_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
     bool *need_reset,
     const void *request, size_t request_size,
     uint8_t *requester_info, size_t requester_info_length,
@@ -443,6 +507,28 @@ bool libspdm_read_key_pair_info(
     *total_key_pairs = 0;
     return false;
 }
+
+bool libspdm_read_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t *total_key_pairs,
+    uint16_t *capabilities,
+    uint16_t *key_usage_capabilities,
+    uint16_t *current_key_usage,
+    uint32_t *asym_algo_capabilities,
+    uint32_t *current_asym_algo,
+    uint32_t *pqc_asym_algo_capabilities,
+    uint32_t *current_pqc_asym_algo,
+    uint32_t *hybrid_asym_algo_capabilities,
+    uint32_t *current_hybrid_asym_algo,
+    uint8_t *assoc_cert_slot_mask,
+    uint16_t *public_key_info_len,
+    uint8_t *public_key_info)
+{
+    *total_key_pairs = 0;
+    return false;
+}
 #endif /* LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP */
 
 #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP
@@ -454,6 +540,21 @@ bool libspdm_write_key_pair_info(
     uint16_t desired_key_usage,
     uint32_t desired_asym_algo,
     uint32_t desired_pqc_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask,
+    bool *need_reset)
+{
+    return false;
+}
+
+bool libspdm_write_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t operation,
+    uint16_t desired_key_usage,
+    uint32_t desired_asym_algo,
+    uint32_t desired_pqc_asym_algo,
+    uint32_t desired_hybrid_asym_algo,
     uint8_t desired_assoc_cert_slot_mask,
     bool *need_reset)
 {

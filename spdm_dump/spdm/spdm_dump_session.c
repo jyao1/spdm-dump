@@ -1,6 +1,6 @@
 /**
  *  Copyright Notice:
- *  Copyright 2021-2022 DMTF. All rights reserved.
+ *  Copyright 2021-2026 DMTF. All rights reserved.
  *  License: BSD 3-Clause License. For full text see link: https://github.com/DMTF/spdm-dump/blob/main/LICENSE.md
  **/
 
@@ -17,6 +17,7 @@ extern size_t m_spdm_dump_psk_size;
 
 extern uint16_t m_spdm_dhe_named_group;
 extern uint32_t m_spdm_kem_alg;
+extern uint32_t m_spdm_hybrid_kem_alg;
 
 void *m_dhe_secret_buffer[LIBSPDM_MAX_SESSION_COUNT] = {NULL};
 size_t m_dhe_secret_buffer_size[LIBSPDM_MAX_SESSION_COUNT] = {0};
@@ -31,6 +32,9 @@ uint8_t m_requester_cert_chain_slot_id = 0;
 /*current used key index, index++ when finish command dump complete*/
 uint8_t m_dhe_secret_buffer_count = 0;
 uint8_t m_kem_secret_buffer_count = 0;
+void *m_hybrid_kem_secret_buffer[LIBSPDM_MAX_SESSION_COUNT] = {NULL};
+size_t m_hybrid_kem_secret_buffer_size[LIBSPDM_MAX_SESSION_COUNT] = {0};
+uint8_t m_hybrid_kem_secret_buffer_count = 0;
 uint8_t m_psk_secret_buffer_count = 0;
 
 void spdm_dump_set_session_info_use_psk (void *spdm_session_info, bool use_psk)
@@ -113,6 +117,16 @@ libspdm_return_t spdm_dump_session_data_provision(void *spdm_context,
             libspdm_secured_message_import_shared_secret(
                 secured_message_context, m_kem_secret_buffer[m_kem_secret_buffer_count],
                 m_kem_secret_buffer_size[m_kem_secret_buffer_count]);
+        }
+        if (m_spdm_hybrid_kem_alg != 0) {
+            if (m_hybrid_kem_secret_buffer[m_hybrid_kem_secret_buffer_count] == NULL ||
+                m_hybrid_kem_secret_buffer_size[m_hybrid_kem_secret_buffer_count] == 0) {
+                return LIBSPDM_STATUS_INVALID_STATE_LOCAL;
+            }
+            libspdm_secured_message_import_shared_secret(
+                secured_message_context,
+                m_hybrid_kem_secret_buffer[m_hybrid_kem_secret_buffer_count],
+                m_hybrid_kem_secret_buffer_size[m_hybrid_kem_secret_buffer_count]);
         }
 
         hash_size = libspdm_get_hash_size(m_spdm_base_hash_algo);
@@ -413,6 +427,12 @@ libspdm_return_t spdm_dump_session_data_check(void *spdm_context,
         if (m_spdm_kem_alg != 0) {
             if (m_kem_secret_buffer[m_kem_secret_buffer_count] == NULL ||
                 m_kem_secret_buffer_size[m_kem_secret_buffer_count] == 0) {
+                return LIBSPDM_STATUS_INVALID_STATE_LOCAL;
+            }
+        }
+        if (m_spdm_hybrid_kem_alg != 0) {
+            if (m_hybrid_kem_secret_buffer[m_hybrid_kem_secret_buffer_count] == NULL ||
+                m_hybrid_kem_secret_buffer_size[m_hybrid_kem_secret_buffer_count] == 0) {
                 return LIBSPDM_STATUS_INVALID_STATE_LOCAL;
             }
         }

@@ -200,6 +200,9 @@ extern size_t m_psk_buffer_size[LIBSPDM_MAX_SESSION_COUNT];
 /*current used key index, index++ when finish command dump complete*/
 extern uint8_t m_dhe_secret_buffer_count;
 extern uint8_t m_kem_secret_buffer_count;
+extern void *m_hybrid_kem_secret_buffer[LIBSPDM_MAX_SESSION_COUNT];
+extern size_t m_hybrid_kem_secret_buffer_size[LIBSPDM_MAX_SESSION_COUNT];
+extern uint8_t m_hybrid_kem_secret_buffer_count;
 extern uint8_t m_psk_secret_buffer_count;
 
 extern uint8_t m_responder_cert_chain_slot_id;

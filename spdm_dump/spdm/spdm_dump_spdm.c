@@ -52,6 +52,9 @@ uint8_t m_spdm_other_params_support;
 uint8_t m_spdm_mel_spec;
 uint32_t m_spdm_req_pqc_asym_alg;
 uint32_t m_spdm_kem_alg;
+uint32_t m_spdm_hybrid_asym_algo;
+uint32_t m_spdm_req_hybrid_asym_alg;
+uint32_t m_spdm_hybrid_kem_alg;
 
 bool m_multi_key_conn_req;
 bool m_multi_key_conn_rsp;
@@ -259,6 +262,22 @@ value_string_entry_t m_spdm_kem_value_string_table[] = {
 size_t m_spdm_kem_value_string_table_count =
     LIBSPDM_ARRAY_SIZE(m_spdm_kem_value_string_table);
 
+value_string_entry_t m_spdm_hybrid_asym_value_string_table[] = {
+    { SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384, "MLDSA87_ECDSA_P384" },
+    { SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448, "MLDSA87_ED448" },
+    { SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS, "MLDSA87_RSA3072_PSS" },
+    { SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS, "MLDSA87_RSA4096_PSS" },
+};
+size_t m_spdm_hybrid_asym_value_string_table_count =
+    LIBSPDM_ARRAY_SIZE(m_spdm_hybrid_asym_value_string_table);
+
+value_string_entry_t m_spdm_hybrid_kem_value_string_table[] = {
+    { SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384, "MLKEM1024_ECDH_P384" },
+    { SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P521, "MLKEM1024_ECDH_P521" },
+};
+size_t m_spdm_hybrid_kem_value_string_table_count =
+    LIBSPDM_ARRAY_SIZE(m_spdm_hybrid_kem_value_string_table);
+
 value_string_entry_t m_spdm_cert_model_string_table[] = {
     { SPDM_CERTIFICATE_INFO_CERT_MODEL_NONE, "NONE" },
     { SPDM_CERTIFICATE_INFO_CERT_MODEL_DEVICE_CERT, "DEVICE" },
@@ -412,6 +431,13 @@ value_string_entry_t m_spdm_key_pair_asym_algo_string_table[] = {
     { SPDM_KEY_PAIR_ASYM_ALGO_CAP_ED448, "Ed448" },
 };
 
+value_string_entry_t m_spdm_key_pair_hybrid_asym_algo_string_table[] = {
+    { SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384, "MLDSA87_ECDSA_P384" },
+    { SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448, "MLDSA87_ED448" },
+    { SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS, "MLDSA87_RSA3072_PSS" },
+    { SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA4096_PSS, "MLDSA87_RSA4096_PSS" },
+};
+
 value_string_entry_t m_spdm_key_pair_pqc_asym_algo_string_table[] = {
     { SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_44, "ML_DSA_44" },
     { SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_65, "ML_DSA_65" },
@@ -527,6 +553,36 @@ uint32_t dump_spdm_read_bytes_le(const uint8_t *ptr, uint8_t len)
     return value;
 }
 
+/* The size of the signature of the negotiated algorithm: a hybrid, a PQC or a traditional one. */
+static uint32_t spdm_dump_get_signature_size(bool is_requester)
+{
+    uint32_t signature_size;
+
+    signature_size = 0;
+    if (is_requester) {
+        if (m_spdm_req_base_asym_alg != 0) {
+            signature_size = libspdm_get_req_asym_signature_size(m_spdm_req_base_asym_alg);
+        }
+        if (m_spdm_req_pqc_asym_alg != 0) {
+            signature_size = libspdm_get_req_pqc_asym_signature_size(m_spdm_req_pqc_asym_alg);
+        }
+        if (m_spdm_req_hybrid_asym_alg != 0) {
+            signature_size = libspdm_get_hybrid_asym_signature_size(m_spdm_req_hybrid_asym_alg);
+        }
+    } else {
+        if (m_spdm_base_asym_algo != 0) {
+            signature_size = libspdm_get_asym_signature_size(m_spdm_base_asym_algo);
+        }
+        if (m_spdm_pqc_asym_algo != 0) {
+            signature_size = libspdm_get_pqc_asym_signature_size(m_spdm_pqc_asym_algo);
+        }
+        if (m_spdm_hybrid_asym_algo != 0) {
+            signature_size = libspdm_get_hybrid_asym_signature_size(m_spdm_hybrid_asym_algo);
+        }
+    }
+    return signature_size;
+}
+
 /* Determine the secured message version of a session being established.
  *
  * The session keys are derived using the negotiated *secured message* version (for example
@@ -628,10 +684,12 @@ void dump_spdm_version(const void *buffer, size_t buffer_size)
     libspdm_append_message_a(m_spdm_context, buffer, message_size);
 }
 
-/* The size of the algorithm structure tables, which includes the extended algorithms of each
- * table. Returns false if the tables do not fit in the buffer. */
-static bool dump_spdm_get_struct_tables_size(const void *tables, size_t table_count,
-                                             size_t buffer_size, size_t *tables_size)
+/* The size of the algorithm structure tables. The fixed algorithm field of a table is 2 bytes, but
+ * it is 6 bytes for the PQC, KEM and hybrid tables of SPDM 1.5. Returns false if the tables do not
+ * fit in the buffer. */
+static bool dump_spdm_get_struct_tables_size(uint8_t spdm_version, const void *tables,
+                                             size_t table_count, size_t buffer_size,
+                                             size_t *tables_size)
 {
     const uint8_t *table;
     size_t index;
@@ -643,7 +701,7 @@ static bool dump_spdm_get_struct_tables_size(const void *tables, size_t table_co
         if (buffer_size < size + sizeof(spdm_negotiate_algorithms_common_struct_table_t)) {
             return false;
         }
-        size += sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+        size += 2 + libspdm_get_struct_table_fixed_alg_size(spdm_version, table[size]) +
                 sizeof(uint32_t) * (table[size + 1] & 0xF);
     }
     if (buffer_size < size) {
@@ -665,6 +723,7 @@ void dump_spdm_supported_algorithms_block(uint8_t spdm_version,
     size_t needed;
     size_t index;
     uint8_t ext_alg_count;
+    uint32_t alg_supported;
     size_t tables_size;
 
     if (block_size < sizeof(spdm_supported_algorithms_block_t)) {
@@ -677,8 +736,8 @@ void dump_spdm_supported_algorithms_block(uint8_t spdm_version,
     if (block_size < needed) {
         return;
     }
-    if (!dump_spdm_get_struct_tables_size((const uint8_t *)block + needed, alg_block->param1,
-                                          block_size - needed, &tables_size)) {
+    if (!dump_spdm_get_struct_tables_size(spdm_version, (const uint8_t *)block + needed,
+                                          alg_block->param1, block_size - needed, &tables_size)) {
         return;
     }
 
@@ -716,48 +775,68 @@ void dump_spdm_supported_algorithms_block(uint8_t spdm_version,
                        alg_block->ext_asym_count * sizeof(spdm_extended_algorithm_t) +
                        alg_block->ext_hash_count * sizeof(spdm_extended_algorithm_t));
     for (index = 0; index < alg_block->param1; index++) {
+        alg_supported = 0;
+        (void)libspdm_read_struct_table(spdm_version, struct_table, &alg_supported);
         switch (struct_table->alg_type) {
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
-            printf("), DHE=0x%04x(", struct_table->alg_supported);
+            printf("), DHE=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_dhe_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_dhe_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
             break;
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
-            printf("), AEAD=0x%04x(", struct_table->alg_supported);
+            printf("), AEAD=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_aead_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_aead_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
             break;
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
-            printf("), ReqAsym=0x%04x(", struct_table->alg_supported);
+            printf("), ReqAsym=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_asym_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_asym_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
             break;
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
-            printf("), KeySchedule=0x%04x(", struct_table->alg_supported);
+            printf("), KeySchedule=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_key_schedule_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_key_schedule_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
             break;
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
-            printf("), ReqPqcAsym=0x%04x(", struct_table->alg_supported);
+            printf("), ReqPqcAsym=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_pqc_asym_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_pqc_asym_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
             break;
         case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
-            printf("), KEM=0x%04x(", struct_table->alg_supported);
+            printf("), KEM=0x%04x(", alg_supported);
             dump_entry_flags(m_spdm_kem_value_string_table,
                              LIBSPDM_ARRAY_SIZE(m_spdm_kem_value_string_table),
-                             struct_table->alg_supported);
+                             alg_supported);
+            break;
+        case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG:
+            printf("), HybridAsym=0x%08x(", alg_supported);
+            dump_entry_flags(m_spdm_hybrid_asym_value_string_table,
+                             LIBSPDM_ARRAY_SIZE(m_spdm_hybrid_asym_value_string_table),
+                             alg_supported);
+            break;
+        case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG:
+            printf("), ReqHybridAsym=0x%08x(", alg_supported);
+            dump_entry_flags(m_spdm_hybrid_asym_value_string_table,
+                             LIBSPDM_ARRAY_SIZE(m_spdm_hybrid_asym_value_string_table),
+                             alg_supported);
+            break;
+        case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG:
+            printf("), HybridKEM=0x%08x(", alg_supported);
+            dump_entry_flags(m_spdm_hybrid_kem_value_string_table,
+                             LIBSPDM_ARRAY_SIZE(m_spdm_hybrid_kem_value_string_table),
+                             alg_supported);
             break;
         }
         ext_alg_count = struct_table->alg_count & 0xF;
         struct_table =
             (const void *)((const uint8_t *)struct_table +
-                           sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+                           2 + libspdm_get_struct_table_fixed_alg_size(spdm_version, struct_table->alg_type) +
                            sizeof(uint32_t) * ext_alg_count);
     }
     printf("))");
@@ -950,6 +1029,7 @@ void dump_spdm_negotiate_algorithms(const void *buffer, size_t buffer_size)
     size_t index;
     spdm_negotiate_algorithms_common_struct_table_t *struct_table;
     uint8_t ext_alg_count;
+    uint32_t alg_supported;
     size_t tables_size;
 
     printf("SPDM_NEGOTIATE_ALGORITHMS ");
@@ -970,7 +1050,8 @@ void dump_spdm_negotiate_algorithms(const void *buffer, size_t buffer_size)
         printf("\n");
         return;
     }
-    if (!dump_spdm_get_struct_tables_size((const uint8_t *)buffer + message_size,
+    if (!dump_spdm_get_struct_tables_size(spdm_request->header.spdm_version,
+                                          (const uint8_t *)buffer + message_size,
                                           spdm_request->header.param1,
                                           buffer_size - message_size, &tables_size)) {
         printf("\n");
@@ -1033,68 +1114,96 @@ void dump_spdm_negotiate_algorithms(const void *buffer, size_t buffer_size)
                          sizeof(spdm_extended_algorithm_t));
             for (index = 0; index < spdm_request->header.param1;
                  index++) {
+                alg_supported = 0;
+                (void)libspdm_read_struct_table(spdm_request->header.spdm_version, struct_table, &alg_supported);
                 switch (struct_table->alg_type) {
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
                     printf("), DHE=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_dhe_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_dhe_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
                     printf("), AEAD=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_aead_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_aead_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
                     printf("), ReqAsym=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_asym_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_asym_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
                     printf("), KeySchedule=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_key_schedule_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_key_schedule_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
                     printf("), ReqPqcAsym=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_pqc_asym_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_pqc_asym_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
                     printf("), KEM=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_flags(
                         m_spdm_kem_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_kem_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG:
+                    printf("), HybridAsym=0x%08x(",
+                           alg_supported);
+                    dump_entry_flags(
+                        m_spdm_hybrid_asym_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_asym_value_string_table),
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG:
+                    printf("), ReqHybridAsym=0x%08x(",
+                           alg_supported);
+                    dump_entry_flags(
+                        m_spdm_hybrid_asym_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_asym_value_string_table),
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG:
+                    printf("), HybridKEM=0x%08x(",
+                           alg_supported);
+                    dump_entry_flags(
+                        m_spdm_hybrid_kem_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_kem_value_string_table),
+                        alg_supported);
                     break;
                 }
                 ext_alg_count = struct_table->alg_count & 0xF;
                 struct_table =
                     (void *)((size_t)struct_table +
-                             sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
-                             sizeof(uint32_t) *
-                             ext_alg_count);
+                             2 + libspdm_get_struct_table_fixed_alg_size(spdm_request->header.spdm_version, struct_table->alg_type) +
+                           sizeof(uint32_t) * ext_alg_count);
             }
         }
         printf(")) ");
@@ -1119,6 +1228,7 @@ void dump_spdm_algorithms(const void *buffer, size_t buffer_size)
     spdm_negotiate_algorithms_common_struct_table_t *struct_table;
     libspdm_data_parameter_t parameter;
     uint8_t ext_alg_count;
+    uint32_t alg_supported;
     size_t tables_size;
 
     printf("SPDM_ALGORITHMS ");
@@ -1139,7 +1249,8 @@ void dump_spdm_algorithms(const void *buffer, size_t buffer_size)
         printf("\n");
         return;
     }
-    if (!dump_spdm_get_struct_tables_size((const uint8_t *)buffer + message_size,
+    if (!dump_spdm_get_struct_tables_size(spdm_response->header.spdm_version,
+                                          (const uint8_t *)buffer + message_size,
                                           spdm_response->header.param1,
                                           buffer_size - message_size, &tables_size)) {
         printf("\n");
@@ -1208,68 +1319,96 @@ void dump_spdm_algorithms(const void *buffer, size_t buffer_size)
                          sizeof(spdm_extended_algorithm_t));
             for (index = 0; index < spdm_response->header.param1;
                  index++) {
+                alg_supported = 0;
+                (void)libspdm_read_struct_table(spdm_response->header.spdm_version, struct_table, &alg_supported);
                 switch (struct_table->alg_type) {
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
                     printf("), DHE=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_dhe_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_dhe_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
                     printf("), AEAD=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_aead_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_aead_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
                     printf("), ReqAsym=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_asym_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_asym_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
                     printf("), KeySchedule=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_key_schedule_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_key_schedule_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
                     printf("), ReqPqcAsym=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_pqc_asym_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_pqc_asym_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
                     break;
                 case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
                     printf("), KEM=0x%04x(",
-                           struct_table->alg_supported);
+                           alg_supported);
                     dump_entry_value(
                         m_spdm_kem_value_string_table,
                         LIBSPDM_ARRAY_SIZE(
                             m_spdm_kem_value_string_table),
-                        struct_table->alg_supported);
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG:
+                    printf("), HybridAsym=0x%08x(",
+                           alg_supported);
+                    dump_entry_value(
+                        m_spdm_hybrid_asym_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_asym_value_string_table),
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG:
+                    printf("), ReqHybridAsym=0x%08x(",
+                           alg_supported);
+                    dump_entry_value(
+                        m_spdm_hybrid_asym_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_asym_value_string_table),
+                        alg_supported);
+                    break;
+                case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG:
+                    printf("), HybridKEM=0x%08x(",
+                           alg_supported);
+                    dump_entry_value(
+                        m_spdm_hybrid_kem_value_string_table,
+                        LIBSPDM_ARRAY_SIZE(
+                            m_spdm_hybrid_kem_value_string_table),
+                        alg_supported);
                     break;
                 }
                 ext_alg_count = struct_table->alg_count & 0xF;
                 struct_table =
                     (void *)((size_t)struct_table +
-                             sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
-                             sizeof(uint32_t) *
-                             ext_alg_count);
+                             2 + libspdm_get_struct_table_fixed_alg_size(spdm_response->header.spdm_version, struct_table->alg_type) +
+                           sizeof(uint32_t) * ext_alg_count);
             }
         }
         printf(")) ");
@@ -1300,37 +1439,51 @@ void dump_spdm_algorithms(const void *buffer, size_t buffer_size)
                      spdm_response->ext_hash_sel_count *
                      sizeof(spdm_extended_algorithm_t));
         for (index = 0; index < spdm_response->header.param1; index++) {
+            alg_supported = 0;
+            (void)libspdm_read_struct_table(spdm_response->header.spdm_version, struct_table, &alg_supported);
             switch (struct_table->alg_type) {
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
                 m_spdm_dhe_named_group =
-                    struct_table->alg_supported;
+                    (uint16_t)alg_supported;
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
                 m_spdm_aead_cipher_suite =
-                    struct_table->alg_supported;
+                    (uint16_t)alg_supported;
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
                 m_spdm_req_base_asym_alg =
-                    struct_table->alg_supported;
+                    (uint16_t)alg_supported;
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
                 m_spdm_key_schedule =
-                    struct_table->alg_supported;
+                    (uint16_t)alg_supported;
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
                 m_spdm_req_pqc_asym_alg =
-                    struct_table->alg_supported;
+                    alg_supported;
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
                 m_spdm_kem_alg =
-                    struct_table->alg_supported;
+                    alg_supported;
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG:
+                m_spdm_hybrid_asym_algo =
+                    alg_supported;
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG:
+                m_spdm_req_hybrid_asym_alg =
+                    alg_supported;
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG:
+                m_spdm_hybrid_kem_alg =
+                    alg_supported;
                 break;
             }
             ext_alg_count = struct_table->alg_count & 0xF;
             struct_table =
                 (void *)((size_t)struct_table +
-                         sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
-                         sizeof(uint32_t) * ext_alg_count);
+                         2 + libspdm_get_struct_table_fixed_alg_size(spdm_response->header.spdm_version, struct_table->alg_type) +
+                           sizeof(uint32_t) * ext_alg_count);
         }
     }
 
@@ -1370,6 +1523,12 @@ void dump_spdm_algorithms(const void *buffer, size_t buffer_size)
                      &m_spdm_req_pqc_asym_alg, sizeof(uint32_t));
     libspdm_set_data(m_spdm_context, LIBSPDM_DATA_KEM_ALG, &parameter,
                      &m_spdm_kem_alg, sizeof(uint32_t));
+    libspdm_set_data(m_spdm_context, LIBSPDM_DATA_HYBRID_ASYM_ALGO, &parameter,
+                     &m_spdm_hybrid_asym_algo, sizeof(uint32_t));
+    libspdm_set_data(m_spdm_context, LIBSPDM_DATA_REQ_HYBRID_ASYM_ALG, &parameter,
+                     &m_spdm_req_hybrid_asym_alg, sizeof(uint32_t));
+    libspdm_set_data(m_spdm_context, LIBSPDM_DATA_HYBRID_KEM_ALG, &parameter,
+                     &m_spdm_hybrid_kem_alg, sizeof(uint32_t));
 
     libspdm_set_data(m_spdm_context, LIBSPDM_DATA_MULTI_KEY_CONN_REQ, &parameter,
                      &m_multi_key_conn_req, sizeof(bool));
@@ -1578,6 +1737,24 @@ void dump_spdm_get_certificate(const void *buffer, size_t buffer_size)
     printf("\n");
 }
 
+/* Dump the fields of one SPDM certificate chain, which has the spdm_cert_chain_t header and the
+ * root hash. */
+static void dump_spdm_cert_chain_fields(const char *name, const void *chain, size_t chain_size,
+                                        size_t hash_size)
+{
+    const spdm_cert_chain_t *spdm_cert_chain;
+
+    spdm_cert_chain = chain;
+    printf("\n    %s_SpdmCertChainSize(0x%04x)", name, spdm_cert_chain->length);
+    printf("\n    %s_RootHash(", name);
+    dump_data((const uint8_t *)(spdm_cert_chain + 1), hash_size);
+    printf(")");
+    printf("\n    %s(\n", name);
+    dump_hex((const uint8_t *)chain + sizeof(spdm_cert_chain_t) + hash_size,
+             chain_size - (sizeof(spdm_cert_chain_t) + hash_size));
+    printf("    )");
+}
+
 void dump_spdm_certificate(const void *buffer, size_t buffer_size)
 {
     const spdm_certificate_large_response_t *spdm_response;
@@ -1586,13 +1763,17 @@ void dump_spdm_certificate(const void *buffer, size_t buffer_size)
     size_t cert_chain_size;
     size_t hash_size;
     spdm_cert_chain_t *spdm_cert_chain;
-    uint8_t *root_hash;
     size_t cert_chain_offset;
     bool use_large_cert_chain;
     size_t rsp_msg_portion_length;
     size_t rsp_msg_remainder_length;
     size_t rsp_msg_header_size;
     uint8_t slot_id;
+    uint32_t hybrid_asym_algo;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
 
     printf("SPDM_CERTIFICATE ");
 
@@ -1670,6 +1851,15 @@ void dump_spdm_certificate(const void *buffer, size_t buffer_size)
 
     hash_size = libspdm_get_hash_size(m_spdm_base_hash_algo);
 
+    hybrid_asym_algo = 0;
+    if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+        hybrid_asym_algo = m_encapsulated ? m_spdm_req_hybrid_asym_alg : m_spdm_hybrid_asym_algo;
+    }
+    first_chain = NULL;
+    first_chain_size = 0;
+    second_chain = NULL;
+    second_chain_size = 0;
+
     if (rsp_msg_remainder_length == 0) {
         if (m_spdm_cert_chain_buffer_size <=
             sizeof(spdm_cert_chain_t) + hash_size) {
@@ -1677,34 +1867,34 @@ void dump_spdm_certificate(const void *buffer, size_t buffer_size)
             return;
         }
 
-        spdm_cert_chain = m_spdm_cert_chain_buffer;
-        if (spdm_cert_chain->length != m_spdm_cert_chain_buffer_size) {
-            printf("\n");
-            return;
+        if (hybrid_asym_algo != 0) {
+            /* A hybrid algorithm has two certificate chains, the PQC one first. */
+            if (!libspdm_split_dual_cert_chain_buffer(
+                    spdm_response->header.spdm_version, m_spdm_base_hash_algo,
+                    m_spdm_cert_chain_buffer, m_spdm_cert_chain_buffer_size,
+                    &first_chain, &first_chain_size, &second_chain, &second_chain_size)) {
+                printf("\n");
+                return;
+            }
+        } else {
+            spdm_cert_chain = m_spdm_cert_chain_buffer;
+            if (spdm_cert_chain->length != m_spdm_cert_chain_buffer_size) {
+                printf("\n");
+                return;
+            }
         }
     }
 
     if (!m_param_quite_mode) {
         if (m_param_all_mode) {
-            if (rsp_msg_remainder_length == 0) {
-                spdm_cert_chain = m_spdm_cert_chain_buffer;
-                printf("\n    SpdmCertChainSize(0x%04x)",
-                       spdm_cert_chain->length);
-
-                root_hash = (void *)(spdm_cert_chain + 1);
-                printf("\n    RootHash(");
-                dump_data(root_hash, hash_size);
-                printf(")");
-
-                cert_chain = (uint8_t *)m_spdm_cert_chain_buffer +
-                             sizeof(spdm_cert_chain_t) +
-                             hash_size;
-                cert_chain_size =
-                    m_spdm_cert_chain_buffer_size -
-                    (sizeof(spdm_cert_chain_t) + hash_size);
-                printf("\n    CertChain(\n");
-                dump_hex(cert_chain, cert_chain_size);
-                printf("    )");
+            if ((rsp_msg_remainder_length == 0) && (hybrid_asym_algo != 0)) {
+                dump_spdm_cert_chain_fields("PqcCertChain", first_chain, first_chain_size,
+                                            hash_size);
+                dump_spdm_cert_chain_fields("BaseCertChain", second_chain, second_chain_size,
+                                            hash_size);
+            } else if (rsp_msg_remainder_length == 0) {
+                dump_spdm_cert_chain_fields("CertChain", m_spdm_cert_chain_buffer,
+                                            m_spdm_cert_chain_buffer_size, hash_size);
             }
         }
     }
@@ -1839,21 +2029,7 @@ void dump_spdm_challenge_auth(const void *buffer, size_t buffer_size)
     printf("SPDM_CHALLENGE_AUTH ");
 
     hash_size = libspdm_get_hash_size(m_spdm_base_hash_algo);
-    if (m_encapsulated) {
-        if (m_spdm_req_base_asym_alg != 0) {
-            signature_size = libspdm_get_req_asym_signature_size(m_spdm_req_base_asym_alg);
-        }
-        if (m_spdm_req_pqc_asym_alg != 0) {
-            signature_size = libspdm_get_req_pqc_asym_signature_size(m_spdm_req_pqc_asym_alg);
-        }
-    } else {
-        if (m_spdm_base_asym_algo != 0) {
-            signature_size = libspdm_get_asym_signature_size(m_spdm_base_asym_algo);
-        }
-        if (m_spdm_pqc_asym_algo != 0) {
-            signature_size = libspdm_get_pqc_asym_signature_size(m_spdm_pqc_asym_algo);
-        }
-    }
+    signature_size = spdm_dump_get_signature_size(m_encapsulated);
     measurement_summary_hash_size =
         spdm_dump_get_measurement_summary_hash_size(
             m_cached_measurement_summary_hash_type);
@@ -2216,12 +2392,7 @@ void dump_spdm_measurements(const void *buffer, size_t buffer_size)
     }
 
     if (include_signature) {
-        if (m_spdm_base_asym_algo != 0) {
-            signature_size = libspdm_get_asym_signature_size(m_spdm_base_asym_algo);
-        }
-        if (m_spdm_pqc_asym_algo != 0) {
-            signature_size = libspdm_get_pqc_asym_signature_size(m_spdm_pqc_asym_algo);
-        }
+        signature_size = spdm_dump_get_signature_size(false);
         message_size += signature_size;
         if (buffer_size < message_size) {
             printf("\n");
@@ -2585,6 +2756,9 @@ void dump_spdm_key_exchange(const void *buffer, size_t buffer_size)
     if (m_spdm_kem_alg != 0) {
         exchange_data_size = libspdm_get_kem_encap_key_size(m_spdm_kem_alg);
     }
+    if (m_spdm_hybrid_kem_alg != 0) {
+        exchange_data_size = libspdm_get_hybrid_kem_encap_key_size(m_spdm_hybrid_kem_alg);
+    }
     message_size += exchange_data_size + sizeof(uint16_t);
     if (buffer_size < message_size) {
         printf("\n");
@@ -2693,12 +2867,10 @@ void dump_spdm_key_exchange_rsp(const void *buffer, size_t buffer_size)
     if (m_spdm_kem_alg != 0) {
         exchange_data_size = libspdm_get_kem_cipher_text_size(m_spdm_kem_alg);
     }
-    if (m_spdm_base_asym_algo != 0) {
-        signature_size = libspdm_get_asym_signature_size(m_spdm_base_asym_algo);
+    if (m_spdm_hybrid_kem_alg != 0) {
+        exchange_data_size = libspdm_get_hybrid_kem_cipher_text_size(m_spdm_hybrid_kem_alg);
     }
-    if (m_spdm_pqc_asym_algo != 0) {
-        signature_size = libspdm_get_pqc_asym_signature_size(m_spdm_pqc_asym_algo);
-    }
+    signature_size = spdm_dump_get_signature_size(false);
     measurement_summary_hash_size =
         spdm_dump_get_measurement_summary_hash_size(
             m_cached_measurement_summary_hash_type);
@@ -2832,6 +3004,11 @@ void dump_spdm_key_exchange_rsp(const void *buffer, size_t buffer_size)
             return;
         }
     }
+    if (m_spdm_hybrid_kem_alg != 0) {
+        if (m_hybrid_kem_secret_buffer_count >= LIBSPDM_MAX_SESSION_COUNT) {
+            return;
+        }
+    }
 
     if (spdm_dump_session_data_provision(m_spdm_context,
                                          m_current_session_id, false,
@@ -2894,12 +3071,7 @@ void dump_spdm_finish(const void *buffer, size_t buffer_size)
     }
 
     spdm_request = buffer;
-    if (m_spdm_req_base_asym_alg != 0) {
-        signature_size = libspdm_get_req_asym_signature_size(m_spdm_req_base_asym_alg);
-    }
-    if (m_spdm_req_pqc_asym_alg != 0) {
-        signature_size = libspdm_get_req_pqc_asym_signature_size(m_spdm_req_pqc_asym_alg);
-    }
+    signature_size = spdm_dump_get_signature_size(true);
     hmac_size = libspdm_get_hash_size(m_spdm_base_hash_algo);
 
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_14) {
@@ -3048,6 +3220,11 @@ void dump_spdm_finish_rsp(const void *buffer, size_t buffer_size)
             return;
         }
     }
+    if (m_spdm_hybrid_kem_alg != 0) {
+        if (m_hybrid_kem_secret_buffer_count >= LIBSPDM_MAX_SESSION_COUNT) {
+            return;
+        }
+    }
 
     if (spdm_dump_session_data_provision(m_spdm_context,
                                          m_current_session_id, true,
@@ -3079,6 +3256,9 @@ void dump_spdm_finish_rsp(const void *buffer, size_t buffer_size)
     }
     if (m_spdm_kem_alg != 0) {
         m_kem_secret_buffer_count++;
+    }
+    if (m_spdm_hybrid_kem_alg != 0) {
+        m_hybrid_kem_secret_buffer_count++;
     }
 
     libspdm_secured_message_set_session_state(
@@ -3796,6 +3976,8 @@ void dump_spdm_csr(const void *buffer, size_t buffer_size)
 {
     const spdm_csr_response_t *spdm_response;
     uint8_t *ptr;
+    size_t first_csr_size;
+    size_t second_csr_size;
 
     printf("SPDM_CSR ");
 
@@ -3817,7 +3999,17 @@ void dump_spdm_csr(const void *buffer, size_t buffer_size)
         if (m_param_all_mode) {
             printf("\n    CSR(");
             ptr = (void *)(spdm_response + 1);
-            dump_data(ptr, spdm_response->csr_length);
+            /* The CSR data of a hybrid algorithm may be two CSRs, the PQC one first. */
+            if ((m_spdm_hybrid_asym_algo != 0) &&
+                libspdm_split_csr(ptr, spdm_response->csr_length,
+                                  &first_csr_size, &second_csr_size) &&
+                (second_csr_size != 0)) {
+                dump_data(ptr, first_csr_size);
+                printf(")\n    CSR2(");
+                dump_data(ptr + first_csr_size, second_csr_size);
+            } else {
+                dump_data(ptr, spdm_response->csr_length);
+            }
             printf(")");
         }
     }
@@ -3993,6 +4185,28 @@ void dump_spdm_key_pair_info(const void *buffer, size_t buffer_size)
                 printf("))");
                 ptr += pqc_len;
             }
+            /* SPDM 1.5 adds HybridAsymCapabilities and CurrHybridAsym after the PQC fields. */
+            if ((spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_15) &&
+                (ptr + 2 * sizeof(uint32_t) <= end)) {
+                uint32_t hybrid_cap;
+                uint32_t hybrid_curr;
+
+                hybrid_cap = libspdm_read_uint32(ptr);
+                hybrid_curr = libspdm_read_uint32(ptr + sizeof(uint32_t));
+                printf(", HybridAsymCap(0x%08x(", hybrid_cap);
+                dump_entry_flags(
+                    m_spdm_key_pair_hybrid_asym_algo_string_table,
+                    LIBSPDM_ARRAY_SIZE(m_spdm_key_pair_hybrid_asym_algo_string_table),
+                    hybrid_cap);
+                printf("))");
+                printf(", CurrHybridAsym(0x%08x(", hybrid_curr);
+                dump_entry_flags(
+                    m_spdm_key_pair_hybrid_asym_algo_string_table,
+                    LIBSPDM_ARRAY_SIZE(m_spdm_key_pair_hybrid_asym_algo_string_table),
+                    hybrid_curr);
+                printf("))");
+                ptr += 2 * sizeof(uint32_t);
+            }
         }
     }
 
@@ -4078,6 +4292,20 @@ void dump_spdm_set_key_pair_info(const void *buffer, size_t buffer_size)
                             desired_pqc_asym_algo);
                         printf("))");
                         ptr += desired_pqc_len;
+                        /* SPDM 1.5 adds DesiredHybridAsymAlgo after the PQC field. */
+                        if ((spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_15) &&
+                            (ptr + sizeof(uint32_t) <= end)) {
+                            uint32_t desired_hybrid_asym_algo;
+
+                            desired_hybrid_asym_algo = libspdm_read_uint32(ptr);
+                            printf(", DesiredHybridAsymAlgo=0x%08x(", desired_hybrid_asym_algo);
+                            dump_entry_flags(
+                                m_spdm_key_pair_hybrid_asym_algo_string_table,
+                                LIBSPDM_ARRAY_SIZE(m_spdm_key_pair_hybrid_asym_algo_string_table),
+                                desired_hybrid_asym_algo);
+                            printf(")");
+                            ptr += sizeof(uint32_t);
+                        }
                     }
                 }
             }
@@ -4180,21 +4408,7 @@ void dump_spdm_endpoint_info(const void *buffer, size_t buffer_size)
     if (include_signature) {
         ptr += SPDM_NONCE_SIZE;
         endpoint_info_size = *(uint32_t *)ptr;
-        if (m_encapsulated) {
-            if (m_spdm_req_base_asym_alg != 0) {
-                signature_size = libspdm_get_req_asym_signature_size(m_spdm_req_base_asym_alg);
-            }
-            if (m_spdm_req_pqc_asym_alg != 0) {
-                signature_size = libspdm_get_req_pqc_asym_signature_size(m_spdm_req_pqc_asym_alg);
-            }
-        } else {
-            if (m_spdm_base_asym_algo != 0) {
-                signature_size = libspdm_get_asym_signature_size(m_spdm_base_asym_algo);
-            }
-            if (m_spdm_pqc_asym_algo != 0) {
-                signature_size = libspdm_get_pqc_asym_signature_size(m_spdm_pqc_asym_algo);
-            }
-        }
+        signature_size = spdm_dump_get_signature_size(m_encapsulated);
         message_size = sizeof(spdm_endpoint_info_response_t) + SPDM_NONCE_SIZE +
                        sizeof(uint32_t) + endpoint_info_size + signature_size;
     } else {

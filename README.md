@@ -4,6 +4,8 @@
 
 1) A tool to dump SPDM communication message that can run in OS environment.
 
+2) It supports the SPDM 1.5 hybrid algorithms, which are the hybrid asymmetric signing algorithms (`MLDSA87_ECDSA_P384`, `MLDSA87_ED448`, `MLDSA87_RSA3072_PSS` and `MLDSA87_RSA4096_PSS`) and the hybrid KEM algorithms (`MLKEM1024_ECDH_P384` and `MLKEM1024_ECDH_P521`). A secure session of a hybrid KEM is decrypted with `--hybrid_kem_secret`, which is the `[Hybrid KEM Secret]` of libspdm. The hybrid algorithms need the OpenSSL crypto (`-DCRYPTO=openssl`) and libspdm that supports them.
+
 ## Document
 
 1) User guide

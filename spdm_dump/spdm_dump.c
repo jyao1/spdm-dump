@@ -37,6 +37,9 @@ extern uint32_t m_spdm_base_hash_algo;
 extern uint16_t m_spdm_dhe_named_group;
 extern uint16_t m_spdm_aead_cipher_suite;
 extern uint16_t m_spdm_req_base_asym_alg;
+extern uint32_t m_spdm_hybrid_asym_algo;
+extern uint32_t m_spdm_req_hybrid_asym_alg;
+extern uint32_t m_spdm_hybrid_kem_alg;
 extern uint16_t m_spdm_key_schedule;
 extern uint8_t m_spdm_other_params_support;
 extern uint8_t m_spdm_mel_spec;
@@ -51,6 +54,10 @@ extern value_string_entry_t m_spdm_measurement_hash_value_string_table[];
 extern size_t m_spdm_measurement_hash_value_string_table_count;
 extern value_string_entry_t m_spdm_asym_value_string_table[];
 extern size_t m_spdm_asym_value_string_table_count;
+extern value_string_entry_t m_spdm_hybrid_asym_value_string_table[];
+extern size_t m_spdm_hybrid_asym_value_string_table_count;
+extern value_string_entry_t m_spdm_hybrid_kem_value_string_table[];
+extern size_t m_spdm_hybrid_kem_value_string_table_count;
 extern value_string_entry_t m_spdm_dhe_value_string_table[];
 extern size_t m_spdm_dhe_value_string_table_count;
 extern value_string_entry_t m_spdm_aead_value_string_table[];
@@ -226,6 +233,7 @@ void print_usage(void)
     printf("   [--psk <pre-shared key>]\n");
     printf("   [--dhe_secret <session DHE secret>]\n");
     printf("   [--kem_secret <session KEM secret>]\n");
+    printf("   [--hybrid_kem_secret <session hybrid KEM secret>]\n");
     printf(
         "   [--req_cap       CERT|CHAL|                                ENCRYPT|MAC|MUT_AUTH|KEY_EX|PSK|                 ENCAP|HBEAT|KEY_UPD|HANDSHAKE_IN_CLEAR|PUB_KEY_ID|                                EP_INFO_NO_SIG|EP_INFO_SIG|    EVENT|MULTI_KEY_ONLY|MULTI_KEY_NEG|                                                       LARGE_RESP]\n");
     printf(
@@ -238,8 +246,11 @@ void print_usage(void)
         "   [--asym RSASSA_2048|RSASSA_3072|RSASSA_4096|RSAPSS_2048|RSAPSS_3072|RSAPSS_4096|ECDSA_P256|ECDSA_P384|ECDSA_P521|SM2_P256|EDDSA_25519|EDDSA_448]\n");
     printf(
         "   [--req_asym RSASSA_2048|RSASSA_3072|RSASSA_4096|RSAPSS_2048|RSAPSS_3072|RSAPSS_4096|ECDSA_P256|ECDSA_P384|ECDSA_P521|SM2_P256|EDDSA_25519|EDDSA_448]\n");
+    printf("   [--hybrid_asym MLDSA87_ECDSA_P384|MLDSA87_ED448|MLDSA87_RSA3072_PSS|MLDSA87_RSA4096_PSS]\n");
+    printf("   [--req_hybrid_asym MLDSA87_ECDSA_P384|MLDSA87_ED448|MLDSA87_RSA3072_PSS|MLDSA87_RSA4096_PSS]\n");
     printf(
         "   [--dhe FFDHE_2048|FFDHE_3072|FFDHE_4096|SECP_256_R1|SECP_384_R1|SECP_521_R1|SM2_P256]\n");
+    printf("   [--hybrid_kem MLKEM1024_ECDH_P384|MLKEM1024_ECDH_P521]\n");
     printf("   [--aead AES_128_GCM|AES_256_GCM|CHACHA20_POLY1305|SM4_128_GCM]\n");
     printf("   [--key_schedule HMAC_HASH]\n");
     printf("   [--other_param OPAQUE_FMT_1|MULTI_KEY_CONN]\n");
@@ -255,7 +266,7 @@ void print_usage(void)
     printf("\n");
     printf("NOTE:\n");
     printf("   [--psk] is required to decrypt a PSK session\n");
-    printf("   [--dhe_secret] or [--kem_secret] is required to decrypt a non-PSK session\n");
+    printf("   [--dhe_secret], [--kem_secret] or [--hybrid_kem_secret] is required to decrypt a non-PSK session\n");
     printf("      format: A hex string, whose count of char must be even.\n");
     printf("              It must not have prefix '0x'. The leading '0' must be included.\n");
     printf("              '0123CDEF' means 4 bytes 0x01, 0x23, 0xCD, 0xEF,\n");
@@ -265,7 +276,7 @@ void print_usage(void)
         "   [--req_cap] and [--rsp_cap] means requester capability flags and responder capability flags.\n");
     printf("      format: Capabilities can be multiple flags. Please use ',' for them.\n");
     printf(
-        "   [--hash], [--meas_spec], [--meas_hash], [--asym], [--req_asym], [--dhe], [--aead], [--key_schedule], [--other_param] means negotiated algorithms.\n");
+        "   [--hash], [--meas_spec], [--meas_hash], [--asym], [--req_asym], [--hybrid_asym], [--req_hybrid_asym], [--dhe], [--hybrid_kem], [--aead], [--key_schedule], [--other_param] means negotiated algorithms.\n");
     printf("      format: Algorithms must include only one flag.\n");
     printf(
         "      Capabilities and algorithms are required if GET_CAPABILITIES or NEGOTIATE_ALGORITHMS is not sent.\n");
@@ -313,9 +324,11 @@ void process_args(int argc, char *argv[])
     uint8_t psk_key_input_count;
     uint8_t dhe_key_input_count;
     uint8_t kem_key_input_count;
+    uint8_t hybrid_kem_key_input_count;
     psk_key_input_count = 0;
     dhe_key_input_count = 0;
     kem_key_input_count = 0;
+    hybrid_kem_key_input_count = 0;
 
     pcap_file_name = NULL;
 
@@ -448,6 +461,33 @@ void process_args(int argc, char *argv[])
                 continue;
             } else {
                 printf("invalid --kem_secret\n");
+                print_usage();
+                exit(0);
+            }
+        }
+
+        if (strcmp(argv[0], "--hybrid_kem_secret") == 0) {
+            if (argc >= 2) {
+                if (hybrid_kem_key_input_count >= LIBSPDM_MAX_SESSION_COUNT) {
+                    printf("too many hybrid kem key input \n");
+                    print_usage();
+                    exit(0);
+                }
+                if (!hex_string_to_buffer(
+                        argv[1],
+                        &m_hybrid_kem_secret_buffer[hybrid_kem_key_input_count],
+                        &m_hybrid_kem_secret_buffer_size[hybrid_kem_key_input_count])) {
+                    printf("invalid --hybrid_kem_secret\n");
+                    print_usage();
+                    exit(0);
+                }
+                argc -= 2;
+                argv += 2;
+
+                hybrid_kem_key_input_count++;
+                continue;
+            } else {
+                printf("invalid --hybrid_kem_secret\n");
                 print_usage();
                 exit(0);
             }
@@ -636,6 +676,69 @@ void process_args(int argc, char *argv[])
                 continue;
             } else {
                 printf("invalid --req_asym\n");
+                print_usage();
+                exit(0);
+            }
+        }
+
+        if (strcmp(argv[0], "--hybrid_asym") == 0) {
+            if (argc >= 2) {
+                if (!get_value_from_name(
+                        m_spdm_hybrid_asym_value_string_table,
+                        m_spdm_hybrid_asym_value_string_table_count,
+                        argv[1], &m_spdm_hybrid_asym_algo)) {
+                    printf("invalid --hybrid_asym %s\n", argv[1]);
+                    print_usage();
+                    exit(0);
+                }
+                printf("hybrid_asym - 0x%08x\n", m_spdm_hybrid_asym_algo);
+                argc -= 2;
+                argv += 2;
+                continue;
+            } else {
+                printf("invalid --hybrid_asym\n");
+                print_usage();
+                exit(0);
+            }
+        }
+
+        if (strcmp(argv[0], "--req_hybrid_asym") == 0) {
+            if (argc >= 2) {
+                if (!get_value_from_name(
+                        m_spdm_hybrid_asym_value_string_table,
+                        m_spdm_hybrid_asym_value_string_table_count,
+                        argv[1], &m_spdm_req_hybrid_asym_alg)) {
+                    printf("invalid --req_hybrid_asym %s\n", argv[1]);
+                    print_usage();
+                    exit(0);
+                }
+                printf("req_hybrid_asym - 0x%08x\n", m_spdm_req_hybrid_asym_alg);
+                argc -= 2;
+                argv += 2;
+                continue;
+            } else {
+                printf("invalid --req_hybrid_asym\n");
+                print_usage();
+                exit(0);
+            }
+        }
+
+        if (strcmp(argv[0], "--hybrid_kem") == 0) {
+            if (argc >= 2) {
+                if (!get_value_from_name(
+                        m_spdm_hybrid_kem_value_string_table,
+                        m_spdm_hybrid_kem_value_string_table_count,
+                        argv[1], &m_spdm_hybrid_kem_alg)) {
+                    printf("invalid --hybrid_kem %s\n", argv[1]);
+                    print_usage();
+                    exit(0);
+                }
+                printf("hybrid_kem - 0x%08x\n", m_spdm_hybrid_kem_alg);
+                argc -= 2;
+                argv += 2;
+                continue;
+            } else {
+                printf("invalid --hybrid_kem\n");
                 print_usage();
                 exit(0);
             }
